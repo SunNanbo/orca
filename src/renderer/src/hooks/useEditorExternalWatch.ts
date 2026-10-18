@@ -29,6 +29,9 @@ import {
   type HeldWatchRoots
 } from '@/lib/editor/external-changes/watching/editor-external-watch-local-roots'
 import { SymlinkedTabFolderWatches } from '@/lib/editor/external-changes/watching/editor-external-watch-symlink-folders'
+import { createEditorExternalWatchPoller } from '@/lib/editor/external-changes/watching/editor-external-watch-poll'
+import { getLastSelfWriteAt } from '@/lib/editor/external-changes/editor-self-write-registry'
+import { editorTabFileAccess } from '@/lib/files/access/local-file-access'
 import { useRefusedRootRewatch } from '@/lib/editor/external-changes/watching/use-refused-root-rewatch'
 import { useExplorerLinkedFolders } from '@/lib/editor/external-changes/watching/explorer-linked-folders'
 import { selectLocalTabFoldersKey } from '@/lib/editor/external-changes/watching/editor-external-watch-tab-folders-key'
@@ -146,7 +149,21 @@ export function useEditorExternalWatch(): void {
       (payload, runtimeEnvironmentId) =>
         symlinkedFiles.withLinkEvents(payload, runtimeEnvironmentId)
     )
+    // Why: watchers on cloud/network drives can miss in-place writes; see editor-external-watch-poll.
+    const poller = createEditorExternalWatchPoller({
+      getTargets: () => targetsRef.current,
+      getOpenFiles: () => useAppStore.getState().openFiles,
+      statFile: (file) =>
+        window.api.fs.stat({
+          filePath: file.filePath,
+          access: editorTabFileAccess(useAppStore.getState(), file)
+        }),
+      getLastSelfWriteAt: (absolutePath) => getLastSelfWriteAt(absolutePath, null),
+      handleFsChanged: (payload) => handleFsChanged(payload, null)
+    })
+    const stopPolling = poller.start()
     const unsubscribe = window.api.fs.onFsChanged((payload) => {
+      poller.noteWatcherPayload(payload)
       if (payload.resync && !payload.watchStillDown && !payload.connectionId) {
         // Why every local resync: main sends one after a deferred install lands, whoever holds that root.
         void refreshDeferredWatchRoot(
@@ -194,6 +211,7 @@ export function useEditorExternalWatch(): void {
     })
 
     return () => {
+      stopPolling()
       unsubscribeBackendReady?.()
       unsubscribe()
       fileWatches.dispose()
