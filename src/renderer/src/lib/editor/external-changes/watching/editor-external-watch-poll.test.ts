@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { OpenFile } from '@/store/slices/editor/types/open-file'
-import type { FsChangedPayload } from '../../../../../../shared/file-watch/filesystem-change-event'
+import type { FsChangedPayload } from '#shared/file-watch/filesystem-change-event'
 import type { EditorExternalWatchTarget } from './editor-external-watch-targets'
 import {
   EDITOR_EXTERNAL_WATCH_POLL_INTERVAL_MS,
